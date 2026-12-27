@@ -417,6 +417,64 @@ fn set_break_reminders(enabled: bool) -> Result<settings::Settings, String> {
     Ok(next)
 }
 
+fn ui_data_path(key: &str) -> Result<std::path::PathBuf, String> {
+    match key {
+        "workspaces" | "rules" => Ok(database::PATH.join(format!("ui_{key}.json"))),
+        _ => Err("Unknown list".to_string()),
+    }
+}
+
+#[tauri::command]
+fn load_ui_data(key: String) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(ui_data_path(&key)?) {
+        Ok(json) => Ok(Some(json)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+fn save_ui_data(key: String, json: String) -> Result<(), String> {
+    let path = ui_data_path(&key)?;
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_daily_summary(enabled: bool) -> Result<settings::Settings, String> {
+    let next = settings::update(|s| s.daily_summary = enabled)?;
+    audit::log("settings", &format!("daily summary enabled: {enabled}"), "ok");
+    Ok(next)
+}
+
+/// Shows today's total once an evening, from 18:00, if the user asked for it.
+fn start_daily_summary(app: AppHandle) {
+    std::thread::spawn(move || {
+        let marker = database::PATH.join("last_summary.txt");
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            let now = Local::now();
+            let today = now.date_naive().to_string();
+            if !settings::get().daily_summary
+                || now.format("%H").to_string().as_str() < "18"
+                || std::fs::read_to_string(&marker).map_or(false, |d| d == today)
+                || notification::busy()
+                || system::idle::session_locked()
+            {
+                continue;
+            }
+            let secs = tracked_today_secs(&app.state::<Db>().lock().unwrap_or_else(|e| e.into_inner()));
+            if secs == 0 {
+                continue;
+            }
+            let _ = std::fs::write(&marker, &today);
+            let body = format!("{}h {:02}m tracked so far today.", secs / 3600, (secs % 3600) / 60);
+            notification::show_info("Your day so far", &body);
+        }
+    });
+}
+
 /// Deletes all recorded activity (sessions, titles, integrity chain) and every export and
 /// backup made by this app. The list of known apps and the settings stay.
 #[tauri::command]
@@ -1016,6 +1074,7 @@ pub fn run() {
                 notification::show_info("PersonaTrace is locked", "Open it and unlock to resume tracking.");
             }
             suggestions::start(app.handle().clone());
+            start_daily_summary(app.handle().clone());
             system::site_suggestions::start(app.handle().clone());
             icons::start(app.handle().clone());
             maintenance::start_backup_thread(backup_db);
@@ -1073,6 +1132,9 @@ pub fn run() {
             context_suggest,
             has_enough_data,
             test_notification,
+            load_ui_data,
+            save_ui_data,
+            set_daily_summary,
             system::layouts::save_layout,
             system::layouts::restore_layout,
             set_break_reminders,

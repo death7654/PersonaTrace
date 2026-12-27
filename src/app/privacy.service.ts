@@ -18,6 +18,7 @@ export interface AppSettings {
   hot_days: number;
   never_suggest: string[];
   break_reminders: boolean;
+  daily_summary: boolean;
   custom_sites: [string, string][];
 }
 export interface WarehouseStatus {
@@ -202,6 +203,14 @@ export class PrivacyService {
       this.settings.set(await invoke<AppSettings>("set_break_reminders", { enabled }));
     } catch (e) {
       this.engine.notify(`Couldn't change break reminders: ${e}`);
+    }
+  }
+
+  async setDailySummary(enabled: boolean): Promise<void> {
+    try {
+      this.settings.set(await invoke<AppSettings>("set_daily_summary", { enabled }));
+    } catch (e) {
+      this.engine.notify(`Couldn't change the daily summary: ${e}`);
     }
   }
 

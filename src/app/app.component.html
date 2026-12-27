@@ -1146,6 +1146,10 @@
                   <input type="checkbox" #breaks [checked]="privacy.settings()?.break_reminders ?? false" (change)="privacy.setBreakReminders(breaks.checked)" />
                   Remind me to take a break after two hours
                 </label>
+                <label class="small" style="display: block; margin-top: 8px">
+                  <input type="checkbox" #summary [checked]="privacy.settings()?.daily_summary ?? false" (change)="privacy.setDailySummary(summary.checked)" />
+                  Show my day's total at 6 pm
+                </label>
                 <p class="dim small">Never suggest (one app or website name per line)</p>
                 <textarea #never rows="3" style="width: 100%" aria-label="Never suggest" [value]="(privacy.settings()?.never_suggest ?? []).join('\n')"></textarea>
                 <p class="dim small">Your websites (one per line, as Name | https://address)</p>

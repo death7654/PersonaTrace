@@ -37,6 +37,8 @@ pub struct Settings {
     pub custom_sites: Vec<(String, String)>,
     /// Remind me after two hours of use without a break. Off unless turned on.
     pub break_reminders: bool,
+    /// One notification each evening with the day's tracked time. Off unless turned on.
+    pub daily_summary: bool,
     /// Days of full-detail records kept in the CSV files. Older sessions are moved into the
     /// compact warehouse files (see warehouse.rs).
     pub hot_days: u32,
@@ -55,6 +57,7 @@ impl Default for Settings {
             never_suggest: Vec::new(),
             custom_sites: Vec::new(),
             break_reminders: false,
+            daily_summary: false,
             hot_days: 14,
         }
     }

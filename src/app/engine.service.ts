@@ -1,4 +1,4 @@
-import { Injectable, computed, effect, signal, untracked } from "@angular/core";
+import { WritableSignal, Injectable, computed, effect, signal, untracked } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { DEMO_INSIGHTS } from "./demo-insights";
@@ -327,9 +327,32 @@ export class WorkspaceEngineService {
   private timers: ReturnType<typeof setInterval>[] = [];
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  /** Saves a list in the data folder, so it is backed up and shared by every build. */
+  private keepInDataFolder<T>(key: "workspaces" | "rules", list: WritableSignal<T[]>): void {
+    const loaded = signal(false);
+    let onDisk = false;
+    void invoke<string | null>("load_ui_data", { key })
+      .then((json) => {
+        if (json !== null) {
+          list.set(JSON.parse(json) as T[]);
+          onDisk = true;
+        }
+        loaded.set(true);
+      })
+      .catch(() => {}); // unreadable: leave the file as it is
+    effect(() => {
+      const value = list();
+      save("pt." + key, value);
+      // an empty browser copy must not create the file and hide another build's list
+      if (!loaded() || (!onDisk && !value.length)) return;
+      onDisk = true;
+      void invoke("save_ui_data", { key, json: JSON.stringify(value) }).catch((e) => this.notify(`Couldn't save ${key}: ${e}`));
+    });
+  }
+
   constructor() {
-    effect(() => save("pt.workspaces", this.realWorkspaces()));
-    effect(() => save("pt.rules", this.realRules()));
+    this.keepInDataFolder("workspaces", this.realWorkspaces);
+    this.keepInDataFolder("rules", this.realRules);
     // Re-ask the recommender when the time-of-day preview changes.
     effect(() => {
       this.simHour();
