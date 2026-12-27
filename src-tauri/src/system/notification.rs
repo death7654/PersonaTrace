@@ -1,3 +1,4 @@
+use crate::storage::database;
 use std::sync::mpsc;
 use std::time::Duration;
 use win32_notif::{
@@ -10,8 +11,28 @@ use win32_notif::{
     notifier::ToastsNotifier,
 };
 
-const APP_ID: &str = "com.robin.automator";
+/// Must match `identifier` in tauri.conf.json, which the installer puts on the Start menu shortcut.
+const APP_ID: &str = "com.robin.PersonaTrace";
 const GROUP: &str = "readme";
+
+/// Tells Windows about APP_ID. Toasts from an ID it doesn't know are dropped without any
+/// error, and builds that weren't installed (such as `tauri dev`) have no shortcut to do this.
+pub fn register() {
+    let path = format!(r"Software\Classes\AppUserModelId\{APP_ID}");
+    let result = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .create_subkey(path)
+        .and_then(|(key, _)| key.set_value("DisplayName", &"PersonaTrace"));
+    if let Err(e) = result {
+        database::log_error(&format!("notification registration: {e}"));
+    }
+}
+
+/// Records why a notification could not be sent, instead of failing silently.
+fn logged<T, E: std::fmt::Debug>(result: Result<T, E>) -> Option<T> {
+    result
+        .map_err(|e| database::log_error(&format!("notification: {e:?}")))
+        .ok()
+}
 
 /// Shows a Yes/No notification and waits up to `wait` for a button. It stays in the
 /// notification centre, with working buttons, for that long and is then removed.
@@ -22,7 +43,7 @@ pub fn create_notification(
     wait: Duration,
 ) -> Option<ToastActivatedArgs> {
     let (tx, rx) = mpsc::channel();
-    let notifier = ToastsNotifier::new(Some(APP_ID)).ok()?;
+    let notifier = logged(ToastsNotifier::new(Some(APP_ID)))?;
 
     let notif = NotificationBuilder::new()
         .visual(
@@ -45,10 +66,10 @@ pub fn create_notification(
             }
             Ok(())
         }))
-        .build(0, &notifier, tag, GROUP)
-        .ok()?;
+        .build(0, &notifier, tag, GROUP);
+    let notif = logged(notif)?;
 
-    notif.show().ok()?;
+    logged(notif.show())?;
 
     // `notif` must stay alive while we wait, or clicks in the notification centre are lost.
     let answer = rx.recv_timeout(wait).ok();
@@ -63,15 +84,15 @@ pub fn create_notification(
 
 /// A plain notification with no buttons that does not wait for a reply.
 pub fn show_info(text: &str, body: &str) {
-    let Ok(notifier) = ToastsNotifier::new(Some("com.robin.automator")) else {
+    let Some(notifier) = logged(ToastsNotifier::new(Some(APP_ID))) else {
         return;
     };
     let built = NotificationBuilder::new()
         .visual(Text::create(0, text).with_style(HintStyle::Title))
         .visual(Text::create_binded(1, "desc").with_style(HintStyle::Body))
         .value("desc", body)
-        .build(0, &notifier, "02", "readme");
-    if let Ok(n) = built {
-        let _ = n.show();
+        .build(0, &notifier, "02", GROUP);
+    if let Some(n) = logged(built) {
+        logged(n.show());
     }
 }

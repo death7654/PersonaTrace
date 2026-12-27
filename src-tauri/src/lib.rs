@@ -946,6 +946,9 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            // before anything that might send one
+            notification::register();
+
             let tray = build_tray(app.handle())?;
             start_tray_tooltip(app.handle().clone(), tray);
 

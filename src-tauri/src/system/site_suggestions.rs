@@ -55,9 +55,40 @@ unsafe extern "system" {
     fn CloseHandle(handle: isize) -> i32;
 }
 
-/// Names of the browsers with a running process, or None if the list couldn't be read.
-fn running_browsers() -> Option<HashSet<String>> {
+// Declared here so Cargo.toml needs no extra windows-sys feature.
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn EnumWindows(callback: unsafe extern "system" fn(isize, isize) -> i32, data: isize) -> i32;
+    fn IsWindowVisible(window: isize) -> i32;
+    fn GetWindowTextLengthW(window: isize) -> i32;
+    fn GetWindowThreadProcessId(window: isize, process_id: *mut u32) -> u32;
+}
+
+unsafe extern "system" fn collect_owner(window: isize, data: isize) -> i32 {
+    unsafe {
+        if IsWindowVisible(window) != 0 && GetWindowTextLengthW(window) > 0 {
+            let mut pid = 0;
+            GetWindowThreadProcessId(window, &mut pid);
+            (*(data as *mut HashSet<u32>)).insert(pid);
+        }
+    }
+    1 // keep going
+}
+
+/// Ids of the processes that have a window on screen or on the taskbar.
+fn processes_with_windows() -> Option<HashSet<u32>> {
+    let mut pids: HashSet<u32> = HashSet::new();
+    let ok = unsafe { EnumWindows(collect_owner, &mut pids as *mut _ as isize) };
+    (ok != 0).then_some(pids)
+}
+
+/// Names (lower case) of the programs that are open, or None if the list couldn't be read.
+/// A browser counts only while it has a window; anything else counts while it is running,
+/// so apps sitting in the tray are included.
+pub fn open_programs() -> Option<HashSet<String>> {
     const SNAP_PROCESSES: u32 = 2;
+    // Edge and Chrome can stay running with no window, so a process alone doesn't count
+    let windowed = processes_with_windows()?;
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(SNAP_PROCESSES, 0);
         if snapshot == -1 {
@@ -70,7 +101,7 @@ fn running_browsers() -> Option<HashSet<String>> {
         while more != 0 {
             let len = entry.exe_file.iter().position(|&c| c == 0).unwrap_or(entry.exe_file.len());
             let name = String::from_utf16_lossy(&entry.exe_file[..len]).to_ascii_lowercase();
-            if websites::is_browser(&name) {
+            if !websites::is_browser(&name) || windowed.contains(&entry.process_id) {
                 found.insert(name);
             }
             more = Process32NextW(snapshot, &mut entry);
@@ -80,16 +111,22 @@ fn running_browsers() -> Option<HashSet<String>> {
     }
 }
 
+fn open_browsers() -> Option<HashSet<String>> {
+    let mut open = open_programs()?;
+    open.retain(|name| websites::is_browser(name));
+    Some(open)
+}
+
 pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
-        // browsers already running when the app starts don't count as just started
-        let mut running = running_browsers();
+        // browsers already open when the app starts don't count as just started
+        let mut running = open_browsers();
         // a No only silences the browser it was asked about
         let quiet: Arc<Mutex<HashMap<String, Instant>>> = Arc::default();
 
         loop {
             std::thread::sleep(Duration::from_secs(2));
-            let Some(now_running) = running_browsers() else { continue };
+            let Some(now_running) = open_browsers() else { continue };
             let Some(before) = running.replace(now_running.clone()) else { continue };
             if session_locked() {
                 continue;
@@ -111,12 +148,14 @@ pub fn start(app: AppHandle) {
                     || app.state::<Arc<AtomicBool>>().load(Ordering::Relaxed)
                     || quiet.lock().unwrap_or_else(|e| e.into_inner()).get(&exe).map_or(false, |t| Instant::now() < *t)
                 {
+                    audit::log("suggestion", &exe, "skipped: off, paused or recently declined");
                     continue;
                 }
 
                 let browsers = websites::ids_of(&app.state::<Db>().lock().unwrap_or_else(|e| e.into_inner()), &exe);
                 let sites = websites::usual_sites(&browsers, 3);
                 if sites.is_empty() {
+                    audit::log("suggestion", &exe, "skipped: no usual sites at this hour");
                     continue;
                 }
 

@@ -8,11 +8,12 @@
 use crate::intelligence::insights::{self, InsightsState};
 use crate::storage::audit;
 use crate::storage::database::AppDatabase;
-use crate::storage::policy::{is_execution_enabled, Tier};
+use crate::storage::policy::{Tier, is_execution_enabled};
 use crate::storage::settings;
 use crate::system::execution::execute_relay;
 use crate::system::idle::session_locked;
 use crate::system::notification::create_notification;
+use crate::system::site_suggestions::open_programs;
 use crate::system::websites;
 use chrono::{Local, Timelike};
 use std::collections::VecDeque;
@@ -25,7 +26,7 @@ use uuid::Uuid;
 type Db = Arc<Mutex<AppDatabase>>;
 
 /// How long after signing in or unlocking the notification is sent.
-const LOGIN_DELAY: Duration = Duration::from_secs(60);
+const LOGIN_DELAY: Duration = Duration::from_secs(10);
 /// How long Yes and No keep working in the notification centre.
 const ANSWER_WINDOW: Duration = Duration::from_secs(15 * 60);
 const MAX_PER_HOUR: usize = 3;
@@ -74,7 +75,9 @@ pub fn start(app: AppHandle) {
             }
             was_locked = locked;
 
-            let Some((since, reason)) = pending else { continue };
+            let Some((since, reason)) = pending else {
+                continue;
+            };
             // sign-in and unlock wait a minute
             if locked || since.elapsed() < LOGIN_DELAY {
                 continue;
@@ -84,18 +87,24 @@ pub fn start(app: AppHandle) {
             let cfg = settings::get();
             let paused = app.state::<Arc<AtomicBool>>().load(Ordering::Relaxed);
             if cfg.consent_at.is_none() || !cfg.suggestions_enabled || paused {
+                audit::log("suggestion", reason, "skipped: off or paused");
                 continue;
             }
 
             let now = Instant::now();
-            while shown
-                .front()
-                .map_or(false, |t| now.duration_since(*t) > Duration::from_secs(3600))
-            {
+            while shown.front().map_or(false, |t| {
+                now.duration_since(*t) > Duration::from_secs(3600)
+            }) {
                 shown.pop_front();
             }
-            let too_soon = shown.back().map_or(false, |t| now.duration_since(*t) < MIN_GAP);
-            if now < *quiet_until.lock().unwrap_or_else(|e| e.into_inner()) || shown.len() >= MAX_PER_HOUR || too_soon {
+            let too_soon = shown
+                .back()
+                .map_or(false, |t| now.duration_since(*t) < MIN_GAP);
+            if now < *quiet_until.lock().unwrap_or_else(|e| e.into_inner())
+                || shown.len() >= MAX_PER_HOUR
+                || too_soon
+            {
+                audit::log("suggestion", reason, "skipped: recently shown or declined");
                 continue;
             }
 
@@ -106,20 +115,37 @@ pub fn start(app: AppHandle) {
                 let d = db.lock().unwrap_or_else(|e| e.into_inner());
                 insights::current_context_now(&d)
             };
-            // ask for a few more than needed: some may be skipped below
+            // ask for plenty: open apps and others may be skipped below
             if !websites::enough_data(&db.lock().unwrap_or_else(|e| e.into_inner())) {
+                audit::log("suggestion", reason, "skipped: not enough history yet");
                 continue;
             }
             let max_apps = cfg.suggestion_max_apps.clamp(1, 8) as usize;
-            let recs = insights_state.recommend(context, Local::now().hour() as usize, max_apps + 4);
-            let best = recs.items.iter().map(|r| r.score).fold(0.0_f64, f64::max);
+            let recs =
+                insights_state.recommend(context, Local::now().hour() as usize, max_apps + 30);
+            let open = open_programs().unwrap_or_default();
             let picks: Vec<(Uuid, String)> = {
                 let d = db.lock().unwrap_or_else(|e| e.into_inner());
-                recs.items
+                // apps that are already open are left out before scores are compared
+                let closed: Vec<_> = recs
+                    .items
                     .iter()
+                    .filter(|r| {
+                        d.apps.get(&r.app.app_id).map_or(false, |a| {
+                            !open.contains(&a.executable_name.to_ascii_lowercase())
+                        })
+                    })
+                    .collect();
+                let best = closed.iter().map(|r| r.score).fold(0.0_f64, f64::max);
+                closed
+                    .into_iter()
                     .filter(|_| recs.ready)
                     // never offer the app that is already in front
-                    .filter(|r| d.current.as_ref().map_or(true, |c| c.app_id != r.app.app_id))
+                    .filter(|r| {
+                        d.current
+                            .as_ref()
+                            .map_or(true, |c| c.app_id != r.app.app_id)
+                    })
                     .filter(|r| r.score > 0.0 && r.score >= best * MIN_SHARE_OF_BEST)
                     // a notification may only offer apps that open without a further question
                     .filter(|r| {
@@ -134,13 +160,18 @@ pub fn start(app: AppHandle) {
                     .collect()
             };
             if picks.is_empty() {
+                audit::log("suggestion", reason, "skipped: no app to offer");
                 continue;
             }
             let names: Vec<String> = picks.iter().map(|(_, n)| n.clone()).collect();
             let title = format!("Open {}?", short_list(&names));
             let body = format!(
                 "{reason}: you often open {} around now. Nothing opens unless you click Yes.",
-                if names.len() == 1 { "this".to_string() } else { full_list(&names) }
+                if names.len() == 1 {
+                    "this".to_string()
+                } else {
+                    full_list(&names)
+                }
             );
 
             let asked = Instant::now();
@@ -150,21 +181,45 @@ pub fn start(app: AppHandle) {
             let quiet_until = Arc::clone(&quiet_until);
             std::thread::spawn(move || {
                 let db = app.state::<Db>();
-                let answer = create_notification("suggestion", &title, &body, ANSWER_WINDOW).and_then(|r| r.button_id);
+                let answer = create_notification("suggestion", &title, &body, ANSWER_WINDOW)
+                    .and_then(|r| r.button_id);
 
                 if answer.as_deref() == Some("Yes") {
-                    audit::log("suggestion", &format!("{} ({} apps)", title, picks.len()), "accepted");
+                    audit::log(
+                        "suggestion",
+                        &format!("{} ({} apps)", title, picks.len()),
+                        "accepted",
+                    );
                     for (i, (id, name)) in picks.iter().enumerate() {
                         if i > 0 {
                             std::thread::sleep(GAP_BETWEEN_LAUNCHES);
                         }
-                        let path = {
+                        let (path, exe) = {
                             let d = db.lock().unwrap_or_else(|e| e.into_inner());
-                            d.apps.get(id).and_then(|a| a.executable_path.clone())
+                            d.apps.get(id).map_or((None, String::new()), |a| {
+                                (
+                                    a.executable_path.clone(),
+                                    a.executable_name.to_ascii_lowercase(),
+                                )
+                            })
                         };
+                        // it may have been opened while the notification was waiting
+                        if open_programs().map_or(false, |open| open.contains(&exe)) {
+                            audit::log(
+                                "launch",
+                                &format!("{name} (from suggestion)"),
+                                "already open",
+                            );
+                            continue;
+                        }
                         let outcome = match path {
                             Some(p) => {
-                                match tauri::async_runtime::block_on(execute_relay(app.clone(), &p, Vec::new(), false)) {
+                                match tauri::async_runtime::block_on(execute_relay(
+                                    app.clone(),
+                                    &p,
+                                    Vec::new(),
+                                    false,
+                                )) {
                                     Ok(_) => "requested".to_string(),
                                     Err(e) => e,
                                 }
