@@ -31,6 +31,12 @@ pub struct Settings {
     pub suggestions_enabled: bool,
     /// Most apps one suggestion may offer to open together (1 to 8).
     pub suggestion_max_apps: u32,
+    /// App or website names that are never suggested.
+    pub never_suggest: Vec<String>,
+    /// The user's own websites as (name in the tab title, address).
+    pub custom_sites: Vec<(String, String)>,
+    /// Remind me after two hours of use without a break. Off unless turned on.
+    pub break_reminders: bool,
     /// Days of full-detail records kept in the CSV files. Older sessions are moved into the
     /// compact warehouse files (see warehouse.rs).
     pub hot_days: u32,
@@ -46,6 +52,9 @@ impl Default for Settings {
             untracked_exes: Vec::new(),
             suggestions_enabled: true,
             suggestion_max_apps: 4,
+            never_suggest: Vec::new(),
+            custom_sites: Vec::new(),
+            break_reminders: false,
             hot_days: 14,
         }
     }
@@ -55,7 +64,7 @@ static SETTINGS: OnceLock<RwLock<Settings>> = OnceLock::new();
 
 fn cell() -> &'static RwLock<Settings> {
     SETTINGS.get_or_init(|| {
-        let loaded = fs::read_to_string(Path::new(PATH).join(SETTINGS_FILE))
+        let loaded = fs::read_to_string(Path::new(&*PATH).join(SETTINGS_FILE))
             .ok()
             .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
             .unwrap_or_default();
@@ -63,12 +72,17 @@ fn cell() -> &'static RwLock<Settings> {
     })
 }
 
+/// True if the user asked for this app or site never to be suggested.
+pub fn never_suggested(name: &str) -> bool {
+    get().never_suggest.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
 pub fn get() -> Settings {
     cell().read().map(|s| s.clone()).unwrap_or_default()
 }
 
 fn save(s: &Settings) -> Result<(), String> {
-    let dir = Path::new(PATH);
+    let dir = Path::new(&*PATH);
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let tmp = dir.join("settings.json.tmp");
     let json = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;

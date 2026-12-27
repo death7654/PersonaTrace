@@ -21,7 +21,7 @@ pub struct Status { pub locked: bool, pub encrypted: bool, pub password_mode: bo
 
 static STATE: RwLock<(Option<Store>, Option<[u8; 32]>)> = RwLock::new((None, None));
 
-fn store_path() -> std::path::PathBuf { Path::new(PATH).join("keystore.json") }
+fn store_path() -> std::path::PathBuf { Path::new(&*PATH).join("keystore.json") }
 fn err<E: ToString>(e: E) -> String { e.to_string() }
 
 pub fn status() -> Status {
@@ -118,11 +118,11 @@ fn save(s: &Store) -> Result<(), String> {
 /// Call once at start-up. A missing key is created (device mode, encryption on).
 /// An existing key that cannot be opened is never replaced.
 pub fn init() -> Result<(), String> {
-    fs::create_dir_all(PATH).map_err(err)?;
+    fs::create_dir_all(&*PATH).map_err(err)?;
     let store = match fs::read(store_path()) {
         Ok(b) => serde_json::from_slice::<Store>(&b).map_err(err)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            if fs::read(Path::new(PATH).join("apps.csv")).map_or(false, |b| b.starts_with(MAGIC)) {
+            if fs::read(Path::new(&*PATH).join("apps.csv")).map_or(false, |b| b.starts_with(MAGIC)) {
                 return Err("keystore.json is missing but the data is encrypted".into());
             }
             let mut key = [0u8; 32];
@@ -155,7 +155,7 @@ pub fn unlock(password: Option<&str>) -> Result<(), String> {
         dpapi(false, &wrapped)?
     };
     STATE.write().unwrap().1 = Some(raw.try_into().map_err(|_| "bad key")?);
-    if s.encrypt { convert(Path::new(PATH), true)?; }
+    if s.encrypt { convert(Path::new(&*PATH), true)?; }
     Ok(())
 }
 
@@ -181,13 +181,13 @@ pub fn set_encrypt(on: bool) -> Result<(), String> {
         save(&s)?;
         g.0 = Some(s);
     }
-    convert(Path::new(PATH), on)
+    convert(Path::new(&*PATH), on)
 }
 
 /// Decrypts everything, exports and backups included, and stops depending on this hardware.
 pub fn prepare_hardware_change(backups: &Path) -> Result<(), String> {
     set_encrypt(false)?;
-    for dir in [Path::new(PATH).join("exports"), backups.to_path_buf()] {
+    for dir in [Path::new(&*PATH).join("exports"), backups.to_path_buf()] {
         if dir.exists() { convert(&dir, false)?; }
     }
     let mut g = STATE.write().unwrap();

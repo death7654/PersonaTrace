@@ -16,6 +16,9 @@ export interface AppSettings {
   suggestions_enabled: boolean;
   suggestion_max_apps: number;
   hot_days: number;
+  never_suggest: string[];
+  break_reminders: boolean;
+  custom_sites: [string, string][];
 }
 export interface WarehouseStatus {
   partitions: number;
@@ -177,6 +180,37 @@ export class PrivacyService {
 
   private fail(what: string, e: unknown): void {
     this.engine.notify(`${what}: ${e}`);
+  }
+
+  /** One name per line, and one "Name | address" per line. */
+  async saveSuggestionLists(never: string, sites: string): Promise<void> {
+    const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
+    const pairs = lines(sites).map((l) => {
+      const [name, ...rest] = l.split("|");
+      return [name.trim(), rest.join("|").trim()];
+    });
+    try {
+      this.settings.set(await invoke<AppSettings>("set_suggestion_lists", { never: lines(never), sites: pairs }));
+      this.engine.notify("Suggestion lists saved");
+    } catch (e) {
+      this.engine.notify(String(e));
+    }
+  }
+
+  async setBreakReminders(enabled: boolean): Promise<void> {
+    try {
+      this.settings.set(await invoke<AppSettings>("set_break_reminders", { enabled }));
+    } catch (e) {
+      this.engine.notify(`Couldn't change break reminders: ${e}`);
+    }
+  }
+
+  async testNotification(): Promise<void> {
+    try {
+      this.engine.notify(await invoke<string>("test_notification"));
+    } catch (e) {
+      this.engine.notify(`Test failed: ${e}`);
+    }
   }
 
   async loadSettings(): Promise<void> {

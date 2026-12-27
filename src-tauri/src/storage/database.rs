@@ -17,7 +17,47 @@ use crate::storage::warehouse;
 use crate::system::appname;
 use crate::intelligence::topics;
 
-pub const PATH: &str = "C:\\Automater_Database";
+/// Where data was kept before. Copied once to the new folder and then left untouched.
+const OLD_PATH: &str = "C:\\Automater_Database";
+
+/// The data folder. Not "PersonaTrace", which is where the installer puts the program.
+pub static PATH: std::sync::LazyLock<std::path::PathBuf> = std::sync::LazyLock::new(data_folder);
+
+fn data_folder() -> std::path::PathBuf {
+    let old = std::path::PathBuf::from(OLD_PATH);
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from) else {
+        return old;
+    };
+    let new = local.join("PersonaTraceData");
+    if new.exists() || !old.exists() {
+        return new;
+    }
+    // copy next to the target and rename, so a half-finished copy is never used
+    let partial = local.join("PersonaTraceData.copying");
+    let _ = fs::remove_dir_all(&partial);
+    match copy_folder(&old, &partial).and_then(|_| fs::rename(&partial, &new)) {
+        Ok(()) => new,
+        Err(e) => {
+            // carry on with the old folder and try again next start
+            eprintln!("could not move the data folder: {e}");
+            old
+        }
+    }
+}
+
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else if fs::copy(entry.path(), &target)? != entry.metadata()?.len() {
+            return Err(std::io::Error::other("a file was copied only in part"));
+        }
+    }
+    Ok(())
+}
 const APP_USAGE_CSV_FILE: &str = "app_usage.csv";
 const APP_DATABASE: &str = "apps.csv";
 pub const ERROR_LOGS: &str = "errors.log";
@@ -191,7 +231,7 @@ pub fn write_rows_csv(path: &Path, rows: &[AppRow], encrypted: bool) -> Result<(
 
 /// Replaces the usage file with exactly these rows. Written to a temp file and renamed.
 pub fn rewrite_usage_file(rows: &[AppRow]) -> Result<(), String> {
-    let dir = Path::new(PATH);
+    let dir = Path::new(&*PATH);
     let tmp = dir.join("app_usage.csv.tmp");
     {
         let mut w = crate::storage::crypto::writer(&tmp)
@@ -207,14 +247,14 @@ pub fn rewrite_usage_file(rows: &[AppRow]) -> Result<(), String> {
 
 /// Reads the usage file from disk, skipping lines that cannot be parsed.
 pub fn read_usage_from_disk() -> Vec<AppRow> {
-    let Ok(mut rdr) = crate::storage::crypto::csv_reader(&Path::new(PATH).join(APP_USAGE_CSV_FILE), false) else {
+    let Ok(mut rdr) = crate::storage::crypto::csv_reader(&Path::new(&*PATH).join(APP_USAGE_CSV_FILE), false) else {
         return Vec::new();
     };
     rdr.deserialize::<AppRow>().filter_map(|r| r.ok()).collect()
 }
 
 fn rewrite_titles_file(rows: &[TitleRow]) -> Result<(), String> {
-    let dir = Path::new(PATH);
+    let dir = Path::new(&*PATH);
     let tmp = dir.join("titles.csv.tmp");
     {
         let mut w = crate::storage::crypto::writer(&tmp)
@@ -230,12 +270,12 @@ fn rewrite_titles_file(rows: &[TitleRow]) -> Result<(), String> {
 
 /// Changes whenever titles.csv does, so readers can tell when to parse it again.
 pub fn titles_stamp() -> Option<(std::time::SystemTime, u64)> {
-    let meta = fs::metadata(Path::new(PATH).join(TITLES_CSV_FILE)).ok()?;
+    let meta = fs::metadata(Path::new(&*PATH).join(TITLES_CSV_FILE)).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
 
 pub fn read_titles_from_disk() -> Vec<TitleRow> {
-    let Ok(mut rdr) = crate::storage::crypto::csv_reader(&Path::new(PATH).join(TITLES_CSV_FILE), false) else {
+    let Ok(mut rdr) = crate::storage::crypto::csv_reader(&Path::new(&*PATH).join(TITLES_CSV_FILE), false) else {
         return Vec::new();
     };
     rdr.deserialize::<TitleRow>().filter_map(|r| r.ok()).collect()
@@ -248,7 +288,7 @@ pub fn count_titles() -> usize {
 fn append_csv<T: Serialize>(file: &str, row: &T) -> Result<(), Box<dyn Error>> {
     let f = OpenOptions::new()
         .append(true)
-        .open(Path::new(PATH).join(file))?;
+        .open(Path::new(&*PATH).join(file))?;
     let mut w = WriterBuilder::new().has_headers(false).from_writer(crate::storage::crypto::Sealed::new(f));
     w.serialize(row)?;
     w.flush()?;
@@ -263,7 +303,7 @@ fn create_with_header(path: &Path, headers: &[&str]) {
 }
 
 pub fn log_error(e: &str) {
-    let file_path = Path::new(PATH).join(ERROR_LOGS);
+    let file_path = Path::new(&*PATH).join(ERROR_LOGS);
     let file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -282,7 +322,7 @@ pub fn log_error(e: &str) {
 impl AppDatabase {
     pub fn create_or_load_database() -> Self {
         let mut database = Self::default();
-        let directory = Path::new(PATH);
+        let directory = Path::new(&*PATH);
         let _ = fs::create_dir_all(directory);
         if !crate::storage::crypto::unlocked() {
             return database; // touch nothing until the key is available
@@ -599,8 +639,8 @@ impl AppDatabase {
         }
 
         // One safety copy in case a line could not be read earlier and is about to be dropped.
-        let usage_path = Path::new(PATH).join(APP_USAGE_CSV_FILE);
-        let _ = fs::copy(&usage_path, Path::new(PATH).join("app_usage.csv.before-prune"));
+        let usage_path = Path::new(&*PATH).join(APP_USAGE_CSV_FILE);
+        let _ = fs::copy(&usage_path, Path::new(&*PATH).join("app_usage.csv.before-prune"));
 
         rewrite_usage_file(&kept)?;
         rewrite_titles_file(&kept_titles)?;
@@ -730,7 +770,7 @@ impl AppDatabase {
         rewrite_usage_file(&[])?;
         rewrite_titles_file(&[])?;
         self.chain_tip = integrity::rebuild(&[])?;
-        let _ = fs::remove_file(Path::new(PATH).join("app_usage.csv.before-prune"));
+        let _ = fs::remove_file(Path::new(&*PATH).join("app_usage.csv.before-prune"));
         Ok(())
     }
 
@@ -750,7 +790,7 @@ impl AppDatabase {
     /// apps.csv is small, so rewrite it fully. Written to a temp file and then renamed over
     /// the original, so a crash or power cut mid-write can never leave a half-written file.
     pub fn rewrite_apps(&self) {
-        let dir = Path::new(PATH);
+        let dir = Path::new(&*PATH);
         let tmp = dir.join("apps.csv.tmp");
         let target = dir.join(APP_DATABASE);
 
@@ -779,7 +819,7 @@ impl AppDatabase {
 
 /// Generated once, then reused, so every row from this machine shares an ID.
 pub fn load_or_create_device_id() -> Uuid {
-    let p = Path::new(PATH).join("device_id.txt");
+    let p = Path::new(&*PATH).join("device_id.txt");
     if let Ok(s) = fs::read_to_string(&p) {
         if let Ok(id) = Uuid::parse_str(s.trim()) {
             return id;

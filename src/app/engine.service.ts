@@ -757,6 +757,16 @@ export class WorkspaceEngineService {
     await this.launchApp(id);
   }
 
+  async saveLayout(ws: Workspace): Promise<void> {
+    if (this.demo()) return this.notify("Layouts work with your own apps, not sample data.");
+    try {
+      const n = await invoke<number>("save_layout", { workspaceId: ws.id, appIds: ws.appIds.filter((id) => !id.startsWith("name:")) });
+      this.notify(`Saved the position of ${n} ${n === 1 ? "window" : "windows"}`);
+    } catch (e) {
+      this.notify(String(e));
+    }
+  }
+
   async runWorkspace(ws: Workspace): Promise<void> {
     if (this.launch().state === "running" || !(ws.appIds.length || ws.urls?.length)) return;
     const names = this.nameById();
@@ -779,6 +789,7 @@ export class WorkspaceEngineService {
       set(Math.round(((i + 1) / steps.length) * 100));
       await sleep(550);
     }
+    if (!this.demo()) void invoke("restore_layout", { workspaceId: ws.id }).catch((e) => this.notify(`Couldn't restore the layout: ${e}`));
     for (const url of ws.urls ?? []) {
       let status: LaunchStep["status"] = "done";
       try {

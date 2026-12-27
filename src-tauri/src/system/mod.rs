@@ -4,6 +4,7 @@ pub mod site_suggestions;
 pub mod execution;
 pub mod icons;
 pub mod idle;
+pub mod layouts;
 pub mod monitor;
 pub mod notification;
 pub mod suggestions;

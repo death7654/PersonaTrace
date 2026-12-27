@@ -870,7 +870,7 @@ pub struct WorkflowSettings {
 
 impl WorkflowSettings {
     fn load() -> Self {
-        std::fs::read_to_string(Path::new(PATH).join(SETTINGS_FILE))
+        std::fs::read_to_string(Path::new(&*PATH).join(SETTINGS_FILE))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
@@ -880,7 +880,7 @@ impl WorkflowSettings {
         let result = serde_json::to_string_pretty(self)
             .map_err(|e| e.to_string())
             .and_then(|s| {
-                std::fs::write(Path::new(PATH).join(SETTINGS_FILE), s).map_err(|e| e.to_string())
+                std::fs::write(Path::new(&*PATH).join(SETTINGS_FILE), s).map_err(|e| e.to_string())
             });
         if let Err(e) = result {
             log_error(&format!("could not save workflow settings: {e}"));

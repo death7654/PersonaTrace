@@ -28,7 +28,7 @@ $b.Save($env:PT_ICON_DST,[System.Drawing.Imaging.ImageFormat]::Png); \
 $b.Dispose(); $i.Dispose()";
 
 fn icon_dir() -> PathBuf {
-    Path::new(PATH).join("icons")
+    Path::new(&*PATH).join("icons")
 }
 
 fn extract(src: &str, dst: &Path) -> bool {

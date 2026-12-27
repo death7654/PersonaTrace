@@ -184,7 +184,7 @@ pub fn build(
     ));
     h.push_str("</body></html>");
 
-    let dir = Path::new(PATH).join("exports");
+    let dir = Path::new(&*PATH).join("exports");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("report_{}.html", Local::now().format("%Y-%m-%d_%H%M%S")));
     fs::write(&path, h).map_err(|e| e.to_string())?;

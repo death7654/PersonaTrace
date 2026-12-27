@@ -348,7 +348,7 @@ fn prepare_hardware_change(db: State<'_, Db>) -> Result<(), String> {
 fn clean_database(db: State<'_, Db>, include_exports: bool, apply: bool) -> maintenance::Cleanup {
     let _d = db.lock().unwrap_or_else(|e| e.into_inner()); // no writes while deleting
     let done = maintenance::clean_up(
-        std::path::Path::new(database::PATH), &maintenance::backup_root(), include_exports, apply);
+        std::path::Path::new(&*database::PATH), &maintenance::backup_root(), include_exports, apply);
     if apply {
         audit::log("cleanup", &format!("{} items removed", done.items.len()), "ok");
     }
@@ -390,6 +390,30 @@ fn set_suggestion_apps(count: u32) -> Result<settings::Settings, String> {
 fn set_suggestions(enabled: bool) -> Result<settings::Settings, String> {
     let next = settings::update(|s| s.suggestions_enabled = enabled)?;
     audit::log("settings", &format!("suggestions enabled: {enabled}"), "ok");
+    Ok(next)
+}
+
+#[tauri::command]
+fn set_suggestion_lists(never: Vec<String>, sites: Vec<(String, String)>) -> Result<settings::Settings, String> {
+    if let Some((name, _)) = sites.iter().find(|(name, url)| {
+        name.trim().is_empty()
+            || !(url.starts_with("https://") || url.starts_with("http://"))
+            || url.chars().any(|c| c.is_whitespace() || c.is_control())
+    }) {
+        return Err(format!("Check the line for \"{name}\": it needs a name and a web address"));
+    }
+    let next = settings::update(|s| {
+        s.never_suggest = never.iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).take(200).collect();
+        s.custom_sites = sites.into_iter().take(50).collect();
+    })?;
+    audit::log("settings", "suggestion lists changed", "ok");
+    Ok(next)
+}
+
+#[tauri::command]
+fn set_break_reminders(enabled: bool) -> Result<settings::Settings, String> {
+    let next = settings::update(|s| s.break_reminders = enabled)?;
+    audit::log("settings", &format!("break reminders enabled: {enabled}"), "ok");
     Ok(next)
 }
 
@@ -460,6 +484,22 @@ async fn anomaly_selftest(db: State<'_, Db>) -> Result<anomaly::SelfTest, String
 
 fn percent_change(now: u64, before: u64) -> f64 {
     (now as f64 - before as f64) * 100.0 / before as f64
+}
+
+/// Sends a Yes/No prompt and reports which button came back.
+#[tauri::command]
+async fn test_notification() -> Result<String, String> {
+    let answer = tauri::async_runtime::spawn_blocking(|| {
+        let wait = std::time::Duration::from_secs(30);
+        notification::create_notification("test", "Test notification", "Click Yes or No.", wait)
+            .and_then(|r| r.button_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(match answer {
+        Some(button) => format!("You clicked {button}"),
+        None => "No answer received. Check the error log and Windows notification settings.".to_string(),
+    })
 }
 
 /// The same rule the suggestions use: a week of real use.
@@ -661,7 +701,7 @@ async fn warehouse_status(db: State<'_, Db>) -> Result<warehouse::WarehouseStatu
     };
     tauri::async_runtime::spawn_blocking(move || {
         let size = |f: &str| {
-            std::fs::metadata(std::path::Path::new(database::PATH).join(f))
+            std::fs::metadata(std::path::Path::new(&*database::PATH).join(f))
                 .map(|m| m.len())
                 .unwrap_or(0)
         };
@@ -716,7 +756,7 @@ fn save_png(name: String, bytes: Vec<u8>) -> Result<String, String> {
         .collect();
     let safe = if safe.is_empty() { "image".to_string() } else { safe };
 
-    let dir = std::path::Path::new(database::PATH).join("exports");
+    let dir = std::path::Path::new(&*database::PATH).join("exports");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("{}_{}.png", safe, Local::now().format("%Y-%m-%d_%H%M%S")));
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
@@ -796,8 +836,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
         true,
         None::<&str>,
     )?;
+    let snooze = MenuItem::with_id(app, "snooze", "Quiet suggestions for 1 hour", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit and stop tracking", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &toggle, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &toggle, &snooze, &quit])?;
 
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
@@ -815,6 +856,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
                     flag.store(now_paused, Ordering::Relaxed);
                     audit::log("tracking", if now_paused { "paused from tray" } else { "resumed from tray" }, "ok");
                 }
+            }
+            "snooze" => {
+                notification::quiet_for(std::time::Duration::from_secs(3600));
+                audit::log("suggestion", "tray", "quiet for 1 hour");
             }
             "quit" => app.exit(0), // runs the Exit handler below, which saves the open session
             _ => {}
@@ -882,7 +927,7 @@ fn start_tray_tooltip(app: AppHandle, tray: TrayIcon) {
 
 /// Shown once, the first time the window is closed, so it is clear the app keeps running.
 fn tray_hint_once() {
-    let marker = std::path::Path::new(database::PATH).join("tray_hint_shown");
+    let marker = std::path::Path::new(&*database::PATH).join("tray_hint_shown");
     if marker.exists() {
         return;
     }
@@ -1027,6 +1072,11 @@ pub fn run() {
             clean_database,
             context_suggest,
             has_enough_data,
+            test_notification,
+            system::layouts::save_layout,
+            system::layouts::restore_layout,
+            set_break_reminders,
+            set_suggestion_lists,
             intelligence::analysis::usage_analysis,
             intelligence::analysis::rank_workspaces,
             intelligence::analysis::rule_matches,

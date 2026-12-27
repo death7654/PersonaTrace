@@ -53,7 +53,7 @@ pub fn write_meta(device_id: Uuid) {
     let result = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(Path::new(PATH).join("meta.txt"))
+        .open(Path::new(&*PATH).join("meta.txt"))
         .and_then(|mut f| f.write_all(line.as_bytes()));
     if let Err(e) = result {
         log_error(&format!("could not write meta.txt: {}", e));
@@ -82,7 +82,7 @@ fn copy_files(dest: &Path, files: &[&str]) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| format!("create {}: {}", dest.display(), e))?;
     let mut errors = Vec::new();
     for name in files {
-        let src = Path::new(PATH).join(name);
+        let src = Path::new(&*PATH).join(name);
         if !src.exists() {
             continue;
         }
@@ -100,13 +100,13 @@ fn copy_files(dest: &Path, files: &[&str]) -> Result<(), String> {
 // ---------- weekly backup ----------
 
 pub fn backup_root() -> PathBuf {
-    if let Ok(s) = fs::read_to_string(Path::new(PATH).join(BACKUP_DIR_FILE)) {
+    if let Ok(s) = fs::read_to_string(Path::new(&*PATH).join(BACKUP_DIR_FILE)) {
         let p = s.trim();
         if !p.is_empty() {
             return PathBuf::from(p);
         }
     }
-    Path::new(PATH).join("backups")
+    Path::new(&*PATH).join("backups")
 }
 
 fn prune_old_backups(root: &Path) {
@@ -135,7 +135,7 @@ fn run_backup_if_due(db: &Db) {
         return;
     }
     let now = Utc::now();
-    let stamp_path = Path::new(PATH).join(LAST_BACKUP_FILE);
+    let stamp_path = Path::new(&*PATH).join(LAST_BACKUP_FILE);
 
     let due = match fs::read_to_string(&stamp_path)
         .ok()
@@ -202,7 +202,7 @@ pub fn export_for_analysis(db: &Db, encrypted: bool) -> Result<PathBuf, String> 
     if !crate::storage::crypto::unlocked() {
         return Err("unlock first".into());
     }
-    let dest = Path::new(PATH)
+    let dest = Path::new(&*PATH)
         .join("exports")
         .join(format!("export_{}", Local::now().format("%Y-%m-%d_%H%M%S")));
     {
@@ -225,7 +225,7 @@ pub fn export_for_analysis(db: &Db, encrypted: bool) -> Result<PathBuf, String> 
 pub fn delete_exports_and_backups() -> usize {
     let mut removed = 0;
 
-    let exports = Path::new(PATH).join("exports");
+    let exports = Path::new(&*PATH).join("exports");
     if exports.exists() && fs::remove_dir_all(&exports).is_ok() {
         removed += 1;
     }
@@ -242,7 +242,7 @@ pub fn delete_exports_and_backups() -> usize {
             }
         }
     }
-    let _ = fs::remove_file(Path::new(PATH).join(LAST_BACKUP_FILE));
+    let _ = fs::remove_file(Path::new(&*PATH).join(LAST_BACKUP_FILE));
     removed
 }
 

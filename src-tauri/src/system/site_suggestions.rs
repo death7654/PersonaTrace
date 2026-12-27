@@ -8,7 +8,7 @@ use crate::storage::database::AppDatabase;
 use crate::storage::policy::{is_execution_enabled, Tier};
 use crate::storage::settings;
 use crate::system::idle::session_locked;
-use crate::system::notification::create_notification;
+use crate::system::notification::{busy, create_notification};
 use crate::system::websites;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -128,7 +128,7 @@ pub fn start(app: AppHandle) {
             std::thread::sleep(Duration::from_secs(2));
             let Some(now_running) = open_browsers() else { continue };
             let Some(before) = running.replace(now_running.clone()) else { continue };
-            if session_locked() {
+            if session_locked() || busy() {
                 continue;
             }
             for exe in now_running.difference(&before).cloned() {
@@ -174,6 +174,10 @@ pub fn start(app: AppHandle) {
                     .and_then(|r| r.button_id);
 
                     if answer.as_deref() != Some("Yes") {
+                        if answer.as_deref() != Some("No") {
+                            audit::log("suggestion", &names, "ignored");
+                            return;
+                        }
                         quiet.lock().unwrap_or_else(|e| e.into_inner()).insert(exe, asked + QUIET_AFTER_NO);
                         audit::log("suggestion", &names, "dismissed");
                         return;

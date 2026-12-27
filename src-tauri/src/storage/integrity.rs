@@ -61,7 +61,7 @@ pub fn chain_hash(prev: &str, row: &AppRow) -> String {
 }
 
 fn chain_path() -> std::path::PathBuf {
-    Path::new(PATH).join(INTEGRITY_FILE)
+    Path::new(&*PATH).join(INTEGRITY_FILE)
 }
 
 pub fn read_chain() -> Vec<ChainRow> {
@@ -95,7 +95,7 @@ pub fn append(row: &AppRow, prev_tip: &str) -> Result<String, String> {
 /// Writes the chain again from scratch for exactly these rows (atomic). Used after an
 /// intentional change to the usage file: retention, delete, or an explicit re-baseline.
 pub fn rebuild(rows: &[AppRow]) -> Result<String, String> {
-    let dir = Path::new(PATH);
+    let dir = Path::new(&*PATH);
     let _ = fs::create_dir_all(dir);
     let tmp = dir.join("integrity.csv.tmp");
     let mut tip = GENESIS.to_string();
@@ -155,7 +155,7 @@ pub fn reconcile(rows: &[AppRow]) -> String {
 
 /// Reads app_usage.csv from disk (not from memory) and checks it against the chain.
 pub fn verify() -> VerifyReport {
-    let usage_path = Path::new(PATH).join(USAGE_FILE);
+    let usage_path = Path::new(&*PATH).join(USAGE_FILE);
     let mut rdr = match crate::storage::crypto::csv_reader(&usage_path, false) {
         Ok(r) => r,
         Err(e) => {

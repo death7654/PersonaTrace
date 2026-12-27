@@ -42,7 +42,7 @@ fn dir_size(path: &Path, depth: usize) -> u64 {
 }
 
 pub fn collect(d: &AppDatabase) -> DataHealth {
-    let errors_text = fs::read_to_string(Path::new(PATH).join(ERROR_LOGS)).unwrap_or_default();
+    let errors_text = fs::read_to_string(Path::new(&*PATH).join(ERROR_LOGS)).unwrap_or_default();
     let error_lines: Vec<&str> = errors_text.lines().filter(|l| !l.trim().is_empty()).collect();
     let recent: Vec<String> = error_lines.iter().rev().take(5).map(|l| l.to_string()).collect();
 
@@ -52,14 +52,14 @@ pub fn collect(d: &AppDatabase) -> DataHealth {
         sessions: d.app_usage.len(),
         titles: database::count_titles(),
         queued_rows: d.unsaved_rows.len(),
-        last_backup: fs::read_to_string(Path::new(PATH).join("last_backup.txt"))
+        last_backup: fs::read_to_string(Path::new(&*PATH).join("last_backup.txt"))
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
         backup_folder: maintenance::backup_root().to_string_lossy().into_owned(),
         errors_total: error_lines.len(),
         errors_recent: recent,
-        data_bytes: dir_size(Path::new(PATH), 3),
+        data_bytes: dir_size(Path::new(&*PATH), 3),
         retention_days: settings::get().retention_days,
         audit_entries: audit::count(),
     }

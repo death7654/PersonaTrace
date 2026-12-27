@@ -289,7 +289,7 @@
             @if (enoughData()) {
               <app-context-suggest />
             } @else {
-              <p class="dim">App suggestions start after a week of use (at least 200 sessions).</p>
+              <p class="dim">App suggestions need 200 sessions on 7 different days. Days so far: {{ daysSoFar() }}.</p>
             }
           }
         }
@@ -653,6 +653,7 @@
 
                   <div class="row-actions">
                     <button type="button" class="cta sm" [disabled]="isLaunching() || !(w.appIds.length || w.urls?.length)" (click)="engine.go('predictions'); engine.runWorkspace(w)"><app-icon name="play" [size]="14" />Launch</button>
+                    <button type="button" class="ghost sm" [disabled]="!w.appIds.length" (click)="engine.saveLayout(w)">Save window layout</button>
                     <button type="button" class="ghost sm danger" (click)="engine.removeWorkspace(w.id)"><app-icon name="trash" [size]="14" />Delete</button>
                   </div>
                 </section>
@@ -1134,6 +1135,22 @@
               <div>
                 <p class="setting-name">Suggest apps to open</p>
                 <p class="dim small">Quiet notifications: apps after you sign in or unlock (at most three an hour), and usual websites when you open a browser. App suggestions start after a week of use; a website needs two days of visits around the same time. Nothing opens unless you click Yes. Apps that need an extra confirmation are never offered this way.</p>
+                <button type="button" class="ghost sm" (click)="privacy.testNotification()">Send test notification</button>
+                <p class="dim small">
+                  Status: suggestions {{ privacy.settings()?.suggestions_enabled ? "on" : "off" }}, tracking {{ engine.status().paused ? "paused" : "running" }}.
+                  Days collected: {{ daysSoFar() }}. {{ enoughData() ? "Enough history for app suggestions." : "Not enough history for app suggestions yet." }}
+                  Last suggestion event: {{ lastSuggestion() }}
+                </p>
+                <button type="button" class="ghost sm" (click)="privacy.loadAudit()">Refresh status</button>
+                <label class="small" style="display: block; margin-top: 12px">
+                  <input type="checkbox" #breaks [checked]="privacy.settings()?.break_reminders ?? false" (change)="privacy.setBreakReminders(breaks.checked)" />
+                  Remind me to take a break after two hours
+                </label>
+                <p class="dim small">Never suggest (one app or website name per line)</p>
+                <textarea #never rows="3" style="width: 100%" aria-label="Never suggest" [value]="(privacy.settings()?.never_suggest ?? []).join('\n')"></textarea>
+                <p class="dim small">Your websites (one per line, as Name | https://address)</p>
+                <textarea #sites rows="3" style="width: 100%" aria-label="Your websites" [value]="siteLines()"></textarea>
+                <button type="button" class="ghost sm" (click)="privacy.saveSuggestionLists(never.value, sites.value)">Save lists</button>
               </div>
               <button type="button" class="switch" role="switch" aria-label="Suggest apps to open" [attr.aria-checked]="privacy.settings()?.suggestions_enabled ?? true" (click)="privacy.setSuggestions(!(privacy.settings()?.suggestions_enabled ?? true))">
                 <span class="track"><span class="thumb"></span></span>

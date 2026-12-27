@@ -52,7 +52,7 @@ fn line_hash(prev: &str, at: &str, action: &str, detail: &str, outcome: &str) ->
 }
 
 fn path() -> std::path::PathBuf {
-    Path::new(PATH).join(AUDIT_FILE)
+    Path::new(&*PATH).join(AUDIT_FILE)
 }
 
 fn read_all() -> Vec<AuditEntry> {
@@ -71,7 +71,7 @@ fn migrate_if_needed() {
         return;
     }
     let entries = read_all();
-    let tmp = Path::new(PATH).join("audit.csv.tmp");
+    let tmp = Path::new(&*PATH).join("audit.csv.tmp");
     let Ok(mut w) = crate::storage::crypto::writer(&tmp) else { return };
     let _ = w.write_record(HEADERS);
     let mut prev = GENESIS.to_string();
@@ -88,7 +88,7 @@ fn migrate_if_needed() {
 /// Adds one line. Never fails loudly: a problem here must not stop the app.
 pub fn log(action: &str, detail: &str, outcome: &str) {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = Path::new(PATH);
+    let dir = Path::new(&*PATH);
     let _ = fs::create_dir_all(dir);
     if !crate::storage::crypto::unlocked() {
         return;

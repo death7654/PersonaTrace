@@ -1,6 +1,6 @@
 use crate::storage::database;
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
 use win32_notif::{
     NotificationActivatedEventHandler, NotificationBuilder,
     handler::ToastActivatedArgs,
@@ -25,6 +25,29 @@ pub fn register() {
     if let Err(e) = result {
         database::log_error(&format!("notification registration: {e}"));
     }
+}
+
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn SHQueryUserNotificationState(state: *mut i32) -> i32;
+}
+
+static QUIET_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Holds suggestions back for a while (from the tray menu). Forgotten when the app restarts.
+pub fn quiet_for(time: Duration) {
+    *QUIET_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + time);
+}
+
+/// True while snoozed, or during a full-screen app, game or presentation.
+pub fn busy() -> bool {
+    let until = *QUIET_UNTIL.lock().unwrap_or_else(|e| e.into_inner());
+    if until.map_or(false, |t| Instant::now() < t) {
+        return true;
+    }
+    let mut state = 0;
+    // 2 = full screen, 3 = full-screen Direct3D, 4 = presentation mode
+    unsafe { SHQueryUserNotificationState(&mut state) == 0 && matches!(state, 2..=4) }
 }
 
 /// Records why a notification could not be sent, instead of failing silently.

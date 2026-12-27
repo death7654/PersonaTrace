@@ -45,7 +45,7 @@ const TITLES_PER_APP: usize = 20;
 const MAX_ROWS: u64 = 50_000_000;
 
 pub fn dir() -> PathBuf {
-    Path::new(PATH).join(DIR)
+    Path::new(&*PATH).join(DIR)
 }
 
 // ------------------------------------------------------------------ varints

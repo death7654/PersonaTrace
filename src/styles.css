@@ -24,5 +24,6 @@ button { cursor: default; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
-/* Window hidden to tray (class set by WorkspaceEngineService): freeze all animation so the GPU idles. */
-html.paused *, html.paused *::before, html.paused *::after { animation-play-state: paused !important; }
+/* Window hidden to tray (class set by WorkspaceEngineService): stop all animation so the GPU idles.
+   Removed rather than paused: an entrance animation paused on its first frame leaves content invisible. */
+html.paused *, html.paused *::before, html.paused *::after { animation: none !important; }

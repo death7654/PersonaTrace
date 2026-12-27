@@ -151,8 +151,19 @@ export class AppComponent implements OnInit, OnDestroy {
   private checkEnough = effect(() => {
     this.engine.sessions(); // check again when new sessions arrive
     if (this.engine.demo()) return;
+    void this.engine.usageDays().then((d) => this.daysSoFar.set(d.length)).catch(() => {});
     void invoke<boolean>("has_enough_data").then((v) => this.realEnough.set(v)).catch(() => {});
   });
+  daysSoFar = signal(0);
+  lastSuggestion(): string {
+    const last = this.privacy.audit()
+      .filter((a) => a.action === "suggestion")
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+    return last ? `${new Date(last.at).toLocaleString()}: ${last.detail} (${last.outcome})` : "nothing recorded yet";
+  }
+  siteLines(): string {
+    return (this.privacy.settings()?.custom_sites ?? []).map((s) => s.join(" | ")).join("\n");
+  }
   enoughData = computed(() => this.engine.demo() || this.realEnough());
   newUrl = signal("");
   withoutUrl(urls: string[] = [], url: string): string[] {
