@@ -1151,10 +1151,19 @@
                   Show my day's total at 6 pm
                 </label>
                 <p class="dim small">Never suggest (one app or website name per line)</p>
-                <textarea #never rows="3" style="width: 100%" aria-label="Never suggest" [value]="(privacy.settings()?.never_suggest ?? []).join('\n')"></textarea>
-                <p class="dim small">Your websites (one per line, as Name | https://address)</p>
-                <textarea #sites rows="3" style="width: 100%" aria-label="Your websites" [value]="siteLines()"></textarea>
-                <button type="button" class="ghost sm" (click)="privacy.saveSuggestionLists(never.value, sites.value)">Save lists</button>
+                <textarea class="input" #never rows="3" spellcheck="false" placeholder="notepad.exe" aria-label="Never suggest" [value]="(privacy.settings()?.never_suggest ?? []).join('\n')"></textarea>
+                <button type="button" class="ghost sm" (click)="privacy.saveSuggestionLists(never.value, siteLines())">Save list</button>
+                <p class="dim small">Your websites</p>
+                <div class="tags">
+                  @for (s of privacy.settings()?.custom_sites ?? []; track s[0]) {
+                    <span class="tag" [title]="s[1]">{{ s[0] }}<button type="button" [attr.aria-label]="'Remove ' + s[0]" (click)="removeSite(s[0])">×</button></span>
+                  }
+                </div>
+                <div class="site-add">
+                  <input class="input" type="text" #siteName placeholder="Name" aria-label="Website name" (keydown.enter)="addSite(siteName, siteUrl)" />
+                  <input class="input" type="text" #siteUrl spellcheck="false" placeholder="example.com" aria-label="Website address" (keydown.enter)="addSite(siteName, siteUrl)" />
+                  <button type="button" class="ghost sm" (click)="addSite(siteName, siteUrl)">Add</button>
+                </div>
               </div>
               <button type="button" class="switch" role="switch" aria-label="Suggest apps to open" [attr.aria-checked]="privacy.settings()?.suggestions_enabled ?? true" (click)="privacy.setSuggestions(!(privacy.settings()?.suggestions_enabled ?? true))">
                 <span class="track"><span class="thumb"></span></span>

@@ -161,6 +161,25 @@ export class AppComponent implements OnInit, OnDestroy {
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
     return last ? `${new Date(last.at).toLocaleString()}: ${last.detail} (${last.outcome})` : "nothing recorded yet";
   }
+  async addSite(name: HTMLInputElement, address: HTMLInputElement): Promise<void> {
+    const label = name.value.replace(/\|/g, " ").trim();
+    let url = address.value.trim();
+    if (!label || !url) return;
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+    const others = (this.privacy.settings()?.custom_sites ?? []).filter(([n]) => n.toLowerCase() !== label.toLowerCase());
+    await this.saveSites([...others, [label, url]]);
+    if (this.privacy.settings()?.custom_sites.some(([n]) => n === label)) {
+      name.value = "";
+      address.value = "";
+    }
+  }
+  removeSite(label: string): Promise<void> {
+    return this.saveSites((this.privacy.settings()?.custom_sites ?? []).filter(([n]) => n !== label));
+  }
+  private saveSites(sites: [string, string][]): Promise<void> {
+    const never = (this.privacy.settings()?.never_suggest ?? []).join("\n");
+    return this.privacy.saveSuggestionLists(never, sites.map((s) => s.join(" | ")).join("\n"));
+  }
   siteLines(): string {
     return (this.privacy.settings()?.custom_sites ?? []).map((s) => s.join(" | ")).join("\n");
   }

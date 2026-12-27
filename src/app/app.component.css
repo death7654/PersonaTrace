@@ -883,3 +883,23 @@ select.input:hover { background-color: rgba(var(--fg-rgb), 0.08); }
 .stage.fit > * { flex-shrink: 0; }
 .stage.fit > .panel { flex: 1 1 0; min-height: 320px; display: flex; flex-direction: column; }
 .stage.fit .panel-scroll { flex: 1; min-height: 0; max-height: none; }
+
+/* ============================== quiet settings ============================== */
+.stage > .settings-layout { max-width: 1000px; gap: 36px; }
+.settings .setting { padding: 24px 0; }
+.group-title { color: var(--muted); font-weight: 500; }
+.settings .health dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.subnav button.on { box-shadow: inset 0 0 0 1px var(--line); }
+.subnav button.on::before { display: none; }
+.nav-item.on::before { background: var(--ink); }
+.nav-item.on app-icon { color: var(--ink); }
+
+/* text boxes and checkboxes in settings match the other fields */
+.settings textarea.input { display: block; width: 100%; margin: 6px 0 14px; resize: vertical; font: inherit; font-size: 0.95rem; line-height: 1.5; }
+.settings input[type="checkbox"] { accent-color: var(--ink2); margin-right: 8px; vertical-align: -1px; }
+.settings .setting > div:first-child:has(textarea) { flex: 1; min-width: 0; }
+.settings .setting:has(textarea) { align-items: flex-start; }
+.settings .setting:has(textarea) .ghost.sm { margin: 6px 0; }
+
+.site-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; align-items: center; margin-top: 8px; }
+@media (max-width: 640px) { .site-add { grid-template-columns: minmax(0, 1fr); } }
